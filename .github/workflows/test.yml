@@ -1,0 +1,81 @@
+name: Test
+
+# Lint, types and unit tests on every push and pull request, on the oldest and newest supported Python and on
+# the oldest supported Haystack. The integration tests call the live API (about 20 conversions per run), so they
+# run on pushes to main, weekly (to catch API or Haystack changes) and by hand, and only where the
+# CONVERTAPI_TOKEN secret exists; pull requests from forks skip them.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUNBUFFERED: "1"
+  FORCE_COLOR: "1"
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }}, Haystack ${{ matrix.haystack }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.11"
+            haystack: "2.23.0"
+          - python-version: "3.11"
+            haystack: latest
+          - python-version: "3.14"
+            haystack: latest
+            lint: true
+            integration: true
+
+    steps:
+      # hatch-vcs reads the version from the git history.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        env:
+          HAYSTACK: ${{ matrix.haystack }}
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -e . pytest pytest-asyncio pytest-cov ruff mypy
+          if [ "$HAYSTACK" != latest ]; then python -m pip install "haystack-ai==$HAYSTACK"; fi
+          python -m pip show haystack-ai | grep -E '^(Name|Version)'
+
+      - name: Lint and types
+        if: matrix.lint
+        run: |
+          ruff check .
+          ruff format --check .
+          mypy -p haystack_integrations.components.converters.convertapi
+
+      - name: Unit tests
+        run: python -m pytest -m "not integration" --cov=haystack_integrations --cov-report=term-missing
+
+      - name: Integration tests
+        if: matrix.integration && github.event_name != 'pull_request'
+        env:
+          CONVERTAPI_TOKEN: ${{ secrets.CONVERTAPI_TOKEN }}
+        run: |
+          if [ -z "$CONVERTAPI_TOKEN" ]; then echo "::notice::No CONVERTAPI_TOKEN secret; integration tests skipped"; exit 0; fi
+          python -m pytest -m integration -ra

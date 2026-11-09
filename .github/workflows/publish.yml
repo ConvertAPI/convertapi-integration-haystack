@@ -1,0 +1,223 @@
+name: Publish
+run-name: Publishing convertapi-haystack ${{ github.event.release.tag_name }} to PyPI
+
+# A release is a GitHub Release, never a merge. Merging to main only tests (test.yml); publishing the
+# Release v{semver} runs this file, which builds that tag's commit, tests the wheel and uploads it to PyPI.
+# The version comes from the tag through hatch-vcs. PyPI versions are public and permanent - a file name can
+# never be uploaded again, even after the release is deleted - so nothing here retries, overwrites or skips an
+# existing version.
+#
+#   gh release create v0.1.0 --target main --generate-notes             -> convertapi-haystack 0.1.0
+#   gh release create v0.2.0-rc.1 --target main --prerelease ...        -> convertapi-haystack 0.2.0rc1
+#
+# PyPI Trusted Publishing trusts this file by name (publish.yml) and the pypi environment, so neither may be
+# renamed without changing the trusted publisher on https://pypi.org/manage/project/convertapi-haystack/settings/publishing/
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  # Only this account may publish a Release that reaches PyPI. It is checked in both jobs, as either can be
+  # re-run on its own; the real controls are the v* tag ruleset and the pypi environment, which accepts only v* tags.
+  PUBLISHER: tomasr78
+  PACKAGE: convertapi-haystack
+  # Wheel and sdist file names use the normalized name.
+  DIST_NAME: convertapi_haystack
+
+concurrency:
+  group: publish-pypi
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      sha: ${{ steps.tag.outputs.sha }}
+    steps:
+      - name: Check who published the release
+        run: |
+          # A re-run keeps GITHUB_ACTOR as the original user; GITHUB_TRIGGERING_ACTOR is whoever pressed
+          # "Re-run", so both must be the publisher or anyone with write access could replay a release.
+          if [ "$GITHUB_ACTOR" != "$PUBLISHER" ] || [ "${GITHUB_TRIGGERING_ACTOR:-$GITHUB_ACTOR}" != "$PUBLISHER" ]; then
+            echo "::error::Only $PUBLISHER may publish to PyPI - this release was published by $GITHUB_ACTOR and run by ${GITHUB_TRIGGERING_ACTOR:-$GITHUB_ACTOR}."
+            exit 1
+          fi
+          echo "Published by $GITHUB_ACTOR"
+
+      # The release event runs this file from the tag, so the workflow and the code come from the same commit.
+      # hatch-vcs reads the version from the tag, so the full history and tags are needed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tag and the version
+        id: tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          set -euo pipefail
+          # SemVer 2.0 without build metadata; PyPI needs a PEP 440 version, so the only pre-release
+          # labels are alpha.N, beta.N and rc.N, which become aN, bN and rcN (v0.2.0-rc.1 -> 0.2.0rc1).
+          SEMVER='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$'
+          if ! [[ "$TAG" =~ $SEMVER ]]; then
+            echo "::error::Tag '$TAG' is not v{major}.{minor}.{patch} or v{major}.{minor}.{patch}-{alpha|beta|rc}.{n}, e.g. v0.1.0 or v0.2.0-rc.1"
+            exit 1
+          fi
+          VERSION="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+          PRE="${BASH_REMATCH[4]}"
+          case "${BASH_REMATCH[5]}" in
+            alpha) VERSION="${VERSION}a${BASH_REMATCH[6]}" ;;
+            beta)  VERSION="${VERSION}b${BASH_REMATCH[6]}" ;;
+            rc)    VERSION="${VERSION}rc${BASH_REMATCH[6]}" ;;
+          esac
+          if [ "$GITHUB_REF" != "refs/tags/$TAG" ]; then
+            echo "::error::The run is on $GITHUB_REF, not on the release tag refs/tags/$TAG"
+            exit 1
+          fi
+          SHA=$(git rev-parse "refs/tags/$TAG^{commit}")
+          if [ "$(git rev-parse HEAD)" != "$SHA" ]; then
+            echo "::error::Checked out $(git rev-parse HEAD), but $TAG points at $SHA"
+            exit 1
+          fi
+
+          # The GitHub "pre-release" tick and the version must agree.
+          if [ -n "$PRE" ]; then
+            if [ "$PRERELEASE" != true ]; then
+              echo "::error::$TAG is a pre-release version, so the GitHub Release must be marked as a pre-release (gh release create --prerelease)"
+              exit 1
+            fi
+          else
+            if [ "$PRERELEASE" = true ]; then
+              echo "::error::$TAG is a stable version, but the GitHub Release is marked as a pre-release. Use a pre-release version such as ${TAG}-rc.1, or untick pre-release."
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$SHA" origin/main; then
+              echo "::error::$TAG ($SHA) is not on main. Stable versions are released from main only; release a branch as a pre-release instead."
+              exit 1
+            fi
+          fi
+
+          # PyPI answers 200 for every version it has, yanked ones included, and 404 for one it never had.
+          STATUS=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/$PACKAGE/$VERSION/json")
+          case "$STATUS" in
+            404) ;;
+            200) echo "::error::$PACKAGE $VERSION already exists on PyPI and can never be uploaded again. Release the next version instead."; exit 1 ;;
+            *)   echo "::error::Could not ask PyPI whether $PACKAGE $VERSION exists (HTTP $STATUS)"; exit 1 ;;
+          esac
+
+          {
+            echo "version=$VERSION"
+            echo "sha=$SHA"
+          } >> "$GITHUB_OUTPUT"
+          echo "Publishing $PACKAGE $VERSION from $SHA"
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+
+      - name: Install the build tools
+        run: python -m pip install build==1.6.1 twine==7.0.0
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          python -m build -o dist
+          twine check --strict dist/*
+          ls -l dist
+
+      - name: Check the packages
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          test -f "dist/$DIST_NAME-$VERSION.tar.gz"
+          test -f "dist/$DIST_NAME-$VERSION-py3-none-any.whl"
+          test "$(ls dist | wc -l)" -eq 2
+          # METADATA goes to a file first: grep -q could exit before unzip finishes and fail it with SIGPIPE.
+          unzip -p "dist/$DIST_NAME-$VERSION-py3-none-any.whl" "$DIST_NAME-$VERSION.dist-info/METADATA" > "$RUNNER_TEMP/METADATA"
+          grep -qx "Version: $VERSION" "$RUNNER_TEMP/METADATA"
+
+      # The tests run against the built wheel, installed outside the checkout, so they see what users get.
+      # The integration tests run too when the CONVERTAPI_TOKEN secret exists.
+      - name: Test the wheel
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          CONVERTAPI_TOKEN: ${{ secrets.CONVERTAPI_TOKEN }}
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install "dist/$DIST_NAME-$VERSION-py3-none-any.whl" pytest pytest-asyncio
+          mv src "$RUNNER_TEMP/source"
+          "$RUNNER_TEMP/venv/bin/python" -c 'import sys; from importlib.metadata import version; from haystack_integrations.components.converters import convertapi; assert version("convertapi-haystack") == sys.argv[1]; assert "site-packages" in convertapi.__file__, convertapi.__file__' "$VERSION"
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -ra
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          retention-days: 90
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: pypi
+      url: https://pypi.org/project/convertapi-haystack/${{ needs.package.outputs.version }}/
+    permissions:
+      contents: read
+      # Only for PyPI Trusted Publishing, which trades this job's OIDC token for a short-lived upload token.
+      # Nothing in this job runs the repository's code.
+      id-token: write
+    steps:
+      - name: Check who published the release
+        run: |
+          if [ "$GITHUB_ACTOR" != "$PUBLISHER" ] || [ "${GITHUB_TRIGGERING_ACTOR:-$GITHUB_ACTOR}" != "$PUBLISHER" ]; then
+            echo "::error::Only $PUBLISHER may publish to PyPI - this release was published by $GITHUB_ACTOR and run by ${GITHUB_TRIGGERING_ACTOR:-$GITHUB_ACTOR}."
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - name: Check the packages again
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          test -f "dist/$DIST_NAME-$VERSION.tar.gz"
+          test -f "dist/$DIST_NAME-$VERSION-py3-none-any.whl"
+          test "$(ls dist | wc -l)" -eq 2
+
+      # Trusted Publishing (no stored token) with PEP 740 attestations. skip-existing stays off: a version that
+      # already exists must fail loudly, never pass as published.
+      - name: Upload to PyPI
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+        with:
+          packages-dir: dist/
+
+      - name: Summary
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+          SHA: ${{ needs.package.outputs.sha }}
+        run: |
+          {
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Package | [\`$PACKAGE $VERSION\`](https://pypi.org/project/$PACKAGE/$VERSION/) |"
+            echo "| Commit | \`$SHA\` |"
+            echo "| Published with | Trusted Publishing |"
+          } >> "$GITHUB_STEP_SUMMARY"
