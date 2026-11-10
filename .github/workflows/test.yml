@@ -79,3 +79,49 @@ jobs:
         run: |
           if [ -z "$CONVERTAPI_TOKEN" ]; then echo "::notice::No CONVERTAPI_TOKEN secret; integration tests skipped"; exit 0; fi
           python -m pytest -m integration -ra
+
+  # The required status check for main. It runs even when a test job failed, so that the check reports a
+  # failure instead of being skipped (a skipped required check counts as passed). It builds the sdist and
+  # wheel the way publish.yml does, without publishing anything.
+  build:
+    name: build
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check the tests
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::The tests did not pass ($RESULT)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+
+      - name: Install the build tools
+        run: python -m pip install build==1.6.1 twine==7.0.0
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          python -m build -o dist
+          twine check --strict dist/*
+          ls -l dist
+
+      - name: Check the wheel installs
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/venv/bin/python" -c 'from importlib.metadata import version; from haystack_integrations.components.converters.convertapi import ConvertAPIDocumentConverter, ConvertAPIFileConverter; print("convertapi-haystack", version("convertapi-haystack"))'

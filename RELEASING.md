@@ -9,10 +9,11 @@ gh release create v0.2.0-rc.1 --repo ConvertAPI/convertapi-haystack --target mai
 
 ## One-time setup
 
-1. Repository `ConvertAPI/convertapi-haystack` (public), default branch `main`.
-2. Secret `CONVERTAPI_TOKEN`: an API token for the integration tests, which use about 20 conversions per run (pushes to `main`, weekly, releases).
-3. Environment `pypi`, limited to `v*` tags, and a tag ruleset so only admins create `v*` tags.
-4. On PyPI, a pending trusted publisher for the project `convertapi-haystack`: owner `ConvertAPI`, repository `convertapi-haystack`, workflow `publish.yml`, environment `pypi` (https://pypi.org/manage/account/publishing/). After the first upload it shows under https://pypi.org/manage/project/convertapi-haystack/settings/publishing/.
+1. Repository `ConvertAPI/convertapi-haystack` (public), default branch `main`, merge commits only.
+2. Secret `CONVERTAPI_TOKEN`: an API token for the integration tests, which use about 20 conversions per run (pushes to `main`, weekly, releases). Without it CI runs the unit tests only.
+3. Environment `pypi`, limited to `v*` tags.
+4. Rulesets, the same as in the ConvertAPI SDK repositories: `main` takes reviewed pull requests only, with the `build` check from `test.yml` required (admins can bypass); `v*` tags must be SemVer; only admins create, move or delete `v*` tags.
+5. On PyPI, a pending trusted publisher for the project `convertapi-haystack`: owner `ConvertAPI`, repository `convertapi-haystack`, workflow `publish.yml`, environment `pypi` (https://pypi.org/manage/account/publishing/). After the first upload it shows under https://pypi.org/manage/project/convertapi-haystack/settings/publishing/.
 
 ## After the first release
 
