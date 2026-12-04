@@ -9,9 +9,9 @@ authors:
         twitter: ConvertAPI_
         linkedin: https://www.linkedin.com/company/convertapi/
 pypi: https://pypi.org/project/convertapi-haystack/
-repo: https://github.com/ConvertAPI/convertapi-haystack
+repo: https://github.com/ConvertAPI/convertapi-integration-haystack
 type: Data Ingestion
-report_issue: https://github.com/ConvertAPI/convertapi-haystack/issues
+report_issue: https://github.com/ConvertAPI/convertapi-integration-haystack/issues
 logo: /logos/convertapi.svg
 version: Haystack 2.0
 toc: true
@@ -126,8 +126,8 @@ async def main():
 asyncio.run(main())
 ```
 
-See the [README](https://github.com/ConvertAPI/convertapi-haystack#readme) for regional endpoints, retries and error handling.
+See the [README](https://github.com/ConvertAPI/convertapi-integration-haystack#readme) for regional endpoints, retries and error handling.
 
 ## License
 
-`convertapi-haystack` is distributed under the [Apache-2.0 License](https://github.com/ConvertAPI/convertapi-haystack/blob/main/LICENSE).
+`convertapi-haystack` is distributed under the [Apache-2.0 License](https://github.com/ConvertAPI/convertapi-integration-haystack/blob/main/LICENSE).

@@ -10,8 +10,9 @@ run-name: Publishing convertapi-haystack ${{ github.event.release.tag_name }} to
 #   gh release create v0.1.0 --target main --generate-notes             -> convertapi-haystack 0.1.0
 #   gh release create v0.2.0-rc.1 --target main --prerelease ...        -> convertapi-haystack 0.2.0rc1
 #
-# PyPI Trusted Publishing trusts this file by name (publish.yml) and the pypi environment, so neither may be
-# renamed without changing the trusted publisher on https://pypi.org/manage/project/convertapi-haystack/settings/publishing/
+# PyPI Trusted Publishing trusts this repository (ConvertAPI/convertapi-integration-haystack), this file by name
+# (publish.yml) and the pypi environment, so none of them may be renamed without changing the trusted publisher on
+# https://pypi.org/manage/project/convertapi-haystack/settings/publishing/
 on:
   release:
     types: [published]
