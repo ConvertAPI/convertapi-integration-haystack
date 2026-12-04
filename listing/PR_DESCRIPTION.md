@@ -2,7 +2,7 @@ Title: Add ConvertAPI integration page
 
 ---
 
-This adds a page for [convertapi-haystack](https://github.com/ConvertAPI/convertapi-haystack), the Haystack integration we build and maintain at [ConvertAPI](https://www.convertapi.com). It gives Haystack two converters backed by our file conversion API, so people can turn Office files, PDFs and web pages into Documents without running LibreOffice, a browser or an OCR engine themselves.
+This adds a page for [convertapi-haystack](https://github.com/ConvertAPI/convertapi-integration-haystack), the Haystack integration we build and maintain at [ConvertAPI](https://www.convertapi.com). It gives Haystack two converters backed by our file conversion API, so people can turn Office files, PDFs and web pages into Documents without running LibreOffice, a browser or an OCR engine themselves.
 
 What's in it:
 

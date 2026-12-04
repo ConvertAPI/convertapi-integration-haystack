@@ -32,9 +32,9 @@ dependencies = ["haystack-ai>=2.23.0", "httpx>=0.27.0"]
 
 [project.urls]
 Homepage = "https://www.convertapi.com"
-Documentation = "https://github.com/ConvertAPI/convertapi-haystack#readme"
-Issues = "https://github.com/ConvertAPI/convertapi-haystack/issues"
-Source = "https://github.com/ConvertAPI/convertapi-haystack"
+Documentation = "https://github.com/ConvertAPI/convertapi-integration-haystack#readme"
+Issues = "https://github.com/ConvertAPI/convertapi-integration-haystack/issues"
+Source = "https://github.com/ConvertAPI/convertapi-integration-haystack"
 
 [tool.hatch.version]
 source = "vcs"
